@@ -945,17 +945,17 @@ private fun SettingsScreen(settings: Settings, garminApi: GarminApi, onLang: (La
     var look by remember { mutableStateOf(savedLook) }
     var lang by remember { mutableStateOf(l) }
     var auto by remember { mutableStateOf(settings.autoUpload) }
-    var name by remember { mutableStateOf(settings.userName) }
     var gKey by remember { mutableStateOf(garminApi.apiKey) }
     var savedTick by remember { mutableStateOf(0) }
-    val dirty = remember(look, lang, auto, name, gKey, savedLook, l, savedTick) {
-        look != savedLook || lang != l || auto != settings.autoUpload ||
-            name != settings.userName || gKey.trim() != garminApi.apiKey
+    var keyOpen by remember { mutableStateOf(!garminApi.hasKey) }
+    val dirty = remember(look, lang, auto, gKey, savedLook, l, savedTick) {
+        look != savedLook || lang != l || auto != settings.autoUpload || gKey.trim() != garminApi.apiKey
     }
     fun save() {
         if (look.a.isNotBlank() && look.b.isNotBlank()) Brand.save(ctx, look) else look = savedLook
-        settings.autoUpload = auto; settings.userName = name
+        settings.autoUpload = auto
         if (gKey.trim() != garminApi.apiKey) garminApi.apiKey = gKey
+        if (garminApi.hasKey) keyOpen = false
         if (lang != l) onLang(lang)
         savedTick++
         onSaved()
@@ -985,12 +985,19 @@ private fun SettingsScreen(settings: Settings, garminApi: GarminApi, onLang: (La
             }
         }
         Panel {
-            Text(l.t("이름", "Name"), style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                label = { Text(l.t("홈 화면에 표시", "Shown on Home")) })
-        }
-        Panel {
-            Text(l.t("Garmin Personal API 키 (경로 포함 가져오기)", "Garmin Personal API key (import with routes)"), style = MaterialTheme.typography.titleMedium)
+            val keyDirty = gKey.trim() != garminApi.apiKey
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(l.t("Garmin Personal API 키", "Garmin Personal API key"), style = MaterialTheme.typography.titleMedium)
+                    if (!keyOpen) Text(
+                        if (garminApi.hasKey) l.t("✓ 키 저장됨", "✓ Key saved") else l.t("키 없음 (Health Connect만 사용)", "No key (Health Connect only)"),
+                        color = if (garminApi.hasKey) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                }
+                TextButton(onClick = { keyOpen = !keyOpen }) {
+                    Text(if (keyOpen) l.t("접기 ▲", "Close ▲") else l.t("수정 ▼", "Edit ▼"))
+                }
+            }
+            if (keyOpen) {
             Text(l.t("본인 기록 전용 키입니다. Garmin Connect 웹 설정에서 만든 키를 붙여 넣으세요. 이 폰에만 저장되고 백업에는 올라가지 않습니다. 비워 두면 Health Connect(경로 없음)만 씁니다.",
                     "Personal-use key for your own data. Paste the key created in Garmin Connect web settings. Stored only on this phone, never backed up. Leave empty to use Health Connect only (no routes)."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
@@ -998,7 +1005,6 @@ private fun SettingsScreen(settings: Settings, garminApi: GarminApi, onLang: (La
                 label = { Text(l.t("API 키", "API key")) },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-            val keyDirty = gKey.trim() != garminApi.apiKey
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = {
                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GarminApi.KEY_PAGE))) }
@@ -1006,6 +1012,8 @@ private fun SettingsScreen(settings: Settings, garminApi: GarminApi, onLang: (La
                 if (gKey.isNotEmpty()) TextButton(onClick = { gKey = "" }) { Text(l.t("지우기", "Clear")) }
             }
             if (!keyDirty && garminApi.hasKey) Text(l.t("✓ 키 저장됨", "✓ Key saved"), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            if (keyDirty) Text(l.t("위의 '변경사항 저장'을 눌러야 적용돼요", "Tap 'Save changes' above to apply"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            }
             garminApi.lastError?.let { err ->
                 SelectionContainer {
                     Text(l.t("마지막 오류: ", "Last error: ") + err, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
@@ -1019,8 +1027,8 @@ private fun SettingsScreen(settings: Settings, garminApi: GarminApi, onLang: (La
         Panel { DriveSettings(settings, auto) { auto = it } }
         if (!BuildConfig.HAS_MAPS_KEY) Text(l.t("지도 © OpenStreetMap 기여자", "Map © OpenStreetMap contributors"),
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(l.t("앱 버전 ", "App version ") + BuildConfig.VERSION_NAME, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.End) {
+            Text(l.t("앱 버전 v", "App version v") + BuildConfig.VERSION_NAME, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
             Text("Built by 김기룡", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
         }
     }
@@ -1047,14 +1055,16 @@ private fun DriveSettings(settings: Settings, auto: Boolean, onAuto: (Boolean) -
             "Saves each run as a GPX file in the '${DriveSync.FOLDER}' folder of your Drive. The app can only access files it created. Claude can read this folder through its Google Drive connector."),
         color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
     if (on) {
-        Text(l.t("✓ 연결됨", "✓ Connected"), color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+        val id = DriveSync.shortId(settings.driveEmail)
+        Text(if (id.isEmpty()) l.t("✓ 연결됨", "✓ Connected") else l.t("(ID : $id) 연결됨", "(ID: $id) connected"),
+            color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(l.t("러닝이 끝나면 자동으로 저장", "Save automatically after each run"), modifier = Modifier.weight(1f))
             Switch(checked = auto, onCheckedChange = onAuto)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { connect() }, enabled = !busy) { Text(l.t("지금 모두 저장", "Save all now")) }
-            TextButton(onClick = { settings.driveOn = false; on = false; msg = null }, enabled = !busy) { Text(l.t("연결 해제", "Disconnect")) }
+            TextButton(onClick = { settings.driveOn = false; settings.driveEmail = ""; on = false; msg = null }, enabled = !busy) { Text(l.t("연결 해제", "Disconnect")) }
         }
     } else {
         OutlinedButton(onClick = { connect() }, enabled = !busy) { Text(l.t("구글 드라이브 연결", "Connect Google Drive")) }

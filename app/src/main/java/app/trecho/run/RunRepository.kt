@@ -132,6 +132,11 @@ class Settings(ctx: Context) {
         get() = prefs.getBoolean("driveOn", false)
         set(v) = prefs.edit().putBoolean("driveOn", v).apply()
     /** 첫 러닝 뒤 드라이브 연결 안내를 이미 보여줬는지 */
+    /** 연결된 구글 계정 이메일(드라이브 about에서 읽음, 표시용) */
+    var driveEmail: String
+        get() = prefs.getString("driveEmail", "").orEmpty()
+        set(v) = prefs.edit().putString("driveEmail", v.trim()).apply()
+
     var drivePromptDone: Boolean
         get() = prefs.getBoolean("drivePromptDone", false)
         set(v) = prefs.edit().putBoolean("drivePromptDone", v).apply()

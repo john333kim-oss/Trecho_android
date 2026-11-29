@@ -64,6 +64,7 @@ object DriveSync {
         withContext(Dispatchers.IO) {
             runCatching {
                 val t = token ?: silentToken(ctx) ?: error("not connected")
+                rememberAccount(ctx, t)
                 val repo = RunRepository(ctx)
                 val pending = repo.all().filter { !it.uploaded }
                 if (pending.isEmpty()) return@runCatching 0
@@ -82,6 +83,19 @@ object DriveSync {
         val st = Settings(ctx)
         return if (st.driveOn && st.autoUpload) saveAll(ctx).getOrDefault(0) else 0
     }
+
+    /** 연결된 계정 이메일을 한 번 읽어 둔다(설정 화면 표시용). 실패해도 저장은 계속한다 */
+    private fun rememberAccount(ctx: Context, token: String) {
+        val st = Settings(ctx)
+        if (st.driveEmail.isNotEmpty()) return
+        runCatching {
+            JSONObject(http(token, "GET", "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)"))
+                .getJSONObject("user").optString("emailAddress")
+        }.getOrNull()?.takeIf { it.isNotBlank() }?.let { st.driveEmail = it }
+    }
+
+    /** gmail.com 계정은 @ 앞부분만, 그 외는 전체 주소 */
+    fun shortId(email: String): String = email.removeSuffix("@gmail.com")
 
     private fun folderId(token: String): String {
         val q = URLEncoder.encode("name='$FOLDER' and mimeType='application/vnd.google-apps.folder' and trashed=false", "UTF-8")
